@@ -1,27 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Check, RotateCcw, Save } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { GrandCeremonyCard } from './components/GrandCeremonyCard';
 import { SliderControl } from './components/SliderControl';
-import { GoogleSheetsPanel } from './components/GoogleSheetsPanel';
-import { ConfirmSaveModal } from './components/ConfirmSaveModal';
-import {
-  clearAccessToken,
-  googleSignIn,
-  googleSignOut,
-  initAuth,
-  InsufficientScopeError,
-} from './lib/googleAuth';
-import {
-  appendSheetEntry,
-  createStudentSheet,
-  fetchSheetMetadata,
-  formatEntryDate,
-  isInsufficientScopeError,
-  readSheetEntries,
-  type ConnectedSheet,
-  type SheetEntry,
-} from './lib/googleSheets';
+import { sendStudentEntrySilently } from './utils/sheetWebhook';
 import {
   AUDIENCE_OPTIONS,
   buildShareUrl,
@@ -40,44 +21,6 @@ import {
 } from './utils/simulator';
 
 const BRAND_LOGO_PATH = '/assets/aistudio/Final_Logo_PNG_4b7bc255.png';
-const SHEET_STORAGE_KEY = 'jaysan_connected_sheet_meta_v1';
-
-function loadSavedSheetMeta(): ConnectedSheet | null {
-  try {
-    const raw = localStorage.getItem(SHEET_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed.spreadsheetId === 'string' &&
-      typeof parsed.title === 'string' &&
-      typeof parsed.sheetTitle === 'string' &&
-      typeof parsed.url === 'string'
-    ) {
-      return parsed;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveSheetMeta(sheet: ConnectedSheet | null) {
-  try {
-    if (sheet) {
-      localStorage.setItem(SHEET_STORAGE_KEY, JSON.stringify(sheet));
-    } else {
-      localStorage.removeItem(SHEET_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota issues
-  }
-}
-
-type PendingModalAction =
-  | { type: 'append'; entry: SheetEntry; writeHeadersFirst: boolean }
-  | { type: 'createSheet' }
-  | null;
 
 export default function App() {
   const [state, setState] = useState<SimulatorState>(() => parseInitialStateFromUrl());
@@ -86,98 +29,19 @@ export default function App() {
     name: boolean;
     mobile: boolean;
   }>({ name: false, mobile: false });
-  const [saveNotice, setSaveNotice] = useState<{
-    kind: 'success' | 'error';
-    text: string;
-  } | null>(null);
+  const [savedConfirmed, setSavedConfirmed] = useState(false);
 
   const [confettiKey, setConfettiKey] = useState(1);
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const mobileInputRef = useRef<HTMLInputElement | null>(null);
-  const sheetsSectionRef = useRef<HTMLDivElement | null>(null);
-
-  // Google Auth & Sheets state (token kept strictly in React/memory, never localStorage)
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [needsAuth, setNeedsAuth] = useState(true);
-  const [user, setUser] = useState<User | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
-
-  const [connectedSheet, setConnectedSheet] = useState<ConnectedSheet | null>(() =>
-    loadSavedSheetMeta()
-  );
-  const [entries, setEntries] = useState<SheetEntry[]>([]);
-  const [hasHeaders, setHasHeaders] = useState(true);
-  const [isLoadingSheet, setIsLoadingSheet] = useState(false);
-  const [sheetError, setSheetError] = useState<string | null>(null);
-
-  const [pendingAction, setPendingAction] = useState<PendingModalAction>(null);
-  const [isSubmittingModal, setIsSubmittingModal] = useState(false);
+  const lastSubmittedKeyRef = useRef<string>('');
 
   const results = useMemo(() => calculateProjection(state), [state]);
   const nameError = validateStudentName(state.studentName);
   const mobileError = validateMobileNo(mobileNo);
-
-  const handleAuthExpired = useCallback((customMessage?: string) => {
-    clearAccessToken();
-    setAccessToken(null);
-    setNeedsAuth(true);
-    setAuthNotice(
-      customMessage ??
-        'Google Sheets permission is missing or expired. Click Sign in with Google and make sure to check the Google Sheets access box.'
-    );
-  }, []);
-
-  const loadEntries = useCallback(
-    async (token: string, sheet: ConnectedSheet) => {
-      setIsLoadingSheet(true);
-      setSheetError(null);
-      try {
-        const res = await readSheetEntries(token, sheet);
-        setEntries(res.entries);
-        setHasHeaders(res.hasHeaders);
-      } catch (err) {
-        if (isInsufficientScopeError(err)) {
-          handleAuthExpired();
-        } else {
-          setSheetError(
-            err instanceof Error ? err.message : 'Unable to load entries from Google Sheets.'
-          );
-        }
-      } finally {
-        setIsLoadingSheet(false);
-      }
-    },
-    [handleAuthExpired]
-  );
-
-  useEffect(() => {
-    const unsubscribe = initAuth(
-      (signedInUser, token) => {
-        setUser(signedInUser);
-        setAccessToken(token);
-        setNeedsAuth(false);
-        setIsCheckingAuth(false);
-      },
-      (maybeUser) => {
-        setUser(maybeUser);
-        setAccessToken(null);
-        setNeedsAuth(true);
-        setIsCheckingAuth(false);
-      }
-    );
-    return unsubscribe;
-  }, []);
-
-  // Automatically load live entries whenever auth token + connectedSheet are ready
-  useEffect(() => {
-    if (!needsAuth && accessToken && connectedSheet) {
-      loadEntries(accessToken, connectedSheet);
-    }
-  }, [needsAuth, accessToken, connectedSheet, loadEntries]);
 
   const updateField = useCallback(
     <K extends keyof SimulatorState>(key: K, value: SimulatorState[K]) => {
@@ -186,15 +50,40 @@ export default function App() {
     []
   );
 
-  const handleReplayConfetti = useCallback(() => {
-    setConfettiKey((k) => k + 1);
+  // Deduplicated silent background POST (never shows sign-in prompts or error messages)
+  const submitEntryInBackground = useCallback((nameValue: string, mobileValue: string) => {
+    const cleanName = nameValue.trim();
+    const cleanMobile = mobileValue.trim();
+    if (validateStudentName(cleanName) || validateMobileNo(cleanMobile)) {
+      return;
+    }
+    const key = `${cleanName}|${cleanMobile}`;
+    if (lastSubmittedKeyRef.current === key) {
+      return;
+    }
+    lastSubmittedKeyRef.current = key;
+    sendStudentEntrySilently(cleanName, cleanMobile);
   }, []);
+
+  const handleFieldBlur = useCallback(
+    (field: 'name' | 'mobile') => {
+      setTouchedFields((prev) => ({ ...prev, [field]: true }));
+      submitEntryInBackground(state.studentName, mobileNo);
+    },
+    [state.studentName, mobileNo, submitEntryInBackground]
+  );
+
+  const handleReplayConfetti = useCallback(() => {
+    submitEntryInBackground(state.studentName, mobileNo);
+    setConfettiKey((k) => k + 1);
+  }, [state.studentName, mobileNo, submitEntryInBackground]);
 
   const handleReset = useCallback(() => {
     setState({ ...DEFAULT_SIMULATOR_STATE });
     setMobileNo('');
     setTouchedFields({ name: false, mobile: false });
-    setSaveNotice(null);
+    setSavedConfirmed(false);
+    lastSubmittedKeyRef.current = '';
     setConfettiKey((k) => k + 1);
   }, []);
 
@@ -214,6 +103,7 @@ export default function App() {
   }, [state.studentName, mobileNo]);
 
   const handleCopyShareLink = useCallback(async () => {
+    submitEntryInBackground(state.studentName, mobileNo);
     if (!requireStudentDetails()) return;
     const shareUrl = buildShareUrl(state);
     try {
@@ -238,179 +128,19 @@ export default function App() {
       if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 2400);
     }
-  }, [requireStudentDetails, state]);
+  }, [requireStudentDetails, state, mobileNo, submitEntryInBackground]);
 
-  const handleGoogleSignIn = useCallback(async () => {
-    setIsSigningIn(true);
-    setAuthNotice(null);
-    setSheetError(null);
-    try {
-      const result = await googleSignIn(true);
-      setUser(result.user);
-      setAccessToken(result.accessToken);
-      setNeedsAuth(false);
-    } catch (err) {
-      if (err instanceof InsufficientScopeError) {
-        setAuthNotice(err.message);
-      } else {
-        console.error('Google Sign-In failed:', err);
-        setAuthNotice(
-          'Sign-in was cancelled or blocked. Please allow pop-ups and check the Google Sheets permission box.'
-        );
-      }
-    } finally {
-      setIsSigningIn(false);
-    }
-  }, []);
-
-  const handleGoogleSignOut = useCallback(async () => {
-    await googleSignOut();
-    setUser(null);
-    setAccessToken(null);
-    setNeedsAuth(true);
-    setEntries([]);
-    setSheetError(null);
-  }, []);
-
-  const handleConnectExistingSheet = useCallback(
-    async (spreadsheetId: string) => {
-      if (!accessToken) {
-        handleAuthExpired();
-        return;
-      }
-      setIsLoadingSheet(true);
-      setSheetError(null);
-      try {
-        const meta = await fetchSheetMetadata(accessToken, spreadsheetId);
-        setConnectedSheet(meta);
-        saveSheetMeta(meta);
-      } catch (err) {
-        if (isInsufficientScopeError(err)) {
-          handleAuthExpired();
-        } else {
-          setSheetError(
-            err instanceof Error
-              ? err.message
-              : 'Could not connect that Google Sheet. Check sharing permissions and try again.'
-          );
-        }
-      } finally {
-        setIsLoadingSheet(false);
-      }
-    },
-    [accessToken, handleAuthExpired]
-  );
-
-  const handleDisconnectSheet = useCallback(() => {
-    setConnectedSheet(null);
-    saveSheetMeta(null);
-    setEntries([]);
-    setSheetError(null);
-  }, []);
-
-  const handleRequestSaveEntry = useCallback(() => {
-    setSaveNotice(null);
+  const handleAgreeAndSave = useCallback(() => {
     if (!requireStudentDetails()) return;
-
-    if (needsAuth || !accessToken) {
-      setSaveNotice({
-        kind: 'error',
-        text: 'Please sign in with Google below to connect and save to Google Sheets.',
-      });
-      sheetsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    if (!connectedSheet) {
-      setSaveNotice({
-        kind: 'error',
-        text: 'Please connect an existing Google Sheet or create a new one below.',
-      });
-      sheetsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-
-    const entry: SheetEntry = {
-      date: formatEntryDate(new Date()),
-      studentName: state.studentName.trim(),
-      mobileNo: mobileNo.trim(),
-    };
-
-    setPendingAction({
-      type: 'append',
-      entry,
-      writeHeadersFirst: entries.length === 0 && !hasHeaders,
-    });
-  }, [
-    requireStudentDetails,
-    needsAuth,
-    accessToken,
-    connectedSheet,
-    state.studentName,
-    mobileNo,
-    entries.length,
-    hasHeaders,
-  ]);
-
-  const handleConfirmModal = useCallback(async () => {
-    if (!pendingAction) return;
-    if (!accessToken) {
-      setPendingAction(null);
-      handleAuthExpired();
-      return;
-    }
-
-    setIsSubmittingModal(true);
-    setSheetError(null);
-    setSaveNotice(null);
-
-    try {
-      if (pendingAction.type === 'createSheet') {
-        const created = await createStudentSheet(accessToken);
-        setConnectedSheet(created);
-        saveSheetMeta(created);
-        setHasHeaders(true);
-        setEntries([]);
-        setSaveNotice({
-          kind: 'success',
-          text: `Created Google Sheet "${created.title}" with Date, Name of student, and Mobile No columns.`,
-        });
-      } else if (pendingAction.type === 'append' && connectedSheet) {
-        await appendSheetEntry(
-          accessToken,
-          connectedSheet,
-          pendingAction.entry,
-          pendingAction.writeHeadersFirst
-        );
-        setHasHeaders(true);
-        setSaveNotice({
-          kind: 'success',
-          text: `Saved ${pendingAction.entry.studentName} (${pendingAction.entry.mobileNo}) to "${connectedSheet.title}".`,
-        });
-        setConfettiKey((k) => k + 1);
-        await loadEntries(accessToken, connectedSheet);
-        document
-          .getElementById('ceremony-result')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-      setPendingAction(null);
-    } catch (err) {
-      if (isInsufficientScopeError(err)) {
-        setPendingAction(null);
-        handleAuthExpired();
-      } else {
-        const message =
-          err instanceof Error
-            ? err.message
-            : 'Unable to update Google Sheets right now.';
-        setSheetError(message);
-        setSaveNotice({ kind: 'error', text: message });
-        setPendingAction(null);
-      }
-    } finally {
-      setIsSubmittingModal(false);
-    }
-  }, [pendingAction, accessToken, connectedSheet, handleAuthExpired, loadEntries]);
+    submitEntryInBackground(state.studentName, mobileNo);
+    setSavedConfirmed(true);
+    setConfettiKey((k) => k + 1);
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => setSavedConfirmed(false), 3000);
+    document
+      .getElementById('ceremony-result')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [requireStudentDetails, submitEntryInBackground, state.studentName, mobileNo]);
 
   const handleAudienceChange = (audience: AudienceRegion) => {
     updateField('audience', audience);
@@ -574,7 +304,7 @@ export default function App() {
                 01. Student Details
               </h2>
               <p className="text-xs text-[#4A5568]">
-                Name and Mobile No are required to save or share
+                Name and Mobile No are required
               </p>
             </div>
 
@@ -595,10 +325,10 @@ export default function App() {
                   aria-invalid={touchedFields.name && Boolean(nameError)}
                   maxLength={60}
                   value={state.studentName}
-                  onBlur={() => setTouchedFields((prev) => ({ ...prev, name: true }))}
+                  onBlur={() => handleFieldBlur('name')}
                   onChange={(e) => {
                     updateField('studentName', e.target.value);
-                    if (saveNotice) setSaveNotice(null);
+                    if (savedConfirmed) setSavedConfirmed(false);
                   }}
                   placeholder="Enter full name"
                   className={`w-full min-h-[48px] px-4 rounded-xl bg-[#F5F5F5] border text-base font-medium text-[#052B71] placeholder:text-[#7B8698] focus:bg-white focus:outline-none focus:ring-2 transition-colors ${
@@ -631,10 +361,10 @@ export default function App() {
                   aria-invalid={touchedFields.mobile && Boolean(mobileError)}
                   maxLength={20}
                   value={mobileNo}
-                  onBlur={() => setTouchedFields((prev) => ({ ...prev, mobile: true }))}
+                  onBlur={() => handleFieldBlur('mobile')}
                   onChange={(e) => {
                     setMobileNo(e.target.value);
-                    if (saveNotice) setSaveNotice(null);
+                    if (savedConfirmed) setSavedConfirmed(false);
                   }}
                   placeholder="+91 98765 43210"
                   className={`w-full min-h-[48px] px-4 rounded-xl bg-[#F5F5F5] border font-mono-num text-base font-medium text-[#052B71] placeholder:font-sans placeholder:text-[#7B8698] focus:bg-white focus:outline-none focus:ring-2 transition-colors ${
@@ -776,26 +506,21 @@ export default function App() {
         <div className="flex flex-col items-center gap-3 py-1">
           <button
             type="button"
-            onClick={handleRequestSaveEntry}
+            onClick={handleAgreeAndSave}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 min-h-[52px] px-8 rounded-2xl bg-[#052B71] hover:bg-[#0A3D96] active:scale-[0.99] text-base font-semibold text-white shadow-[0_10px_28px_-10px_rgba(5,43,113,0.45)] transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EEA40C] focus-visible:ring-offset-2"
           >
-            <Save className="w-4.5 h-4.5 text-[#FFD266]" aria-hidden="true" />
-            <span>Agree &amp; Save</span>
+            {savedConfirmed ? (
+              <>
+                <Check className="w-4.5 h-4.5 text-[#FFD266]" aria-hidden="true" />
+                <span>Saved</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-4.5 h-4.5 text-[#FFD266]" aria-hidden="true" />
+                <span>Agree &amp; Save</span>
+              </>
+            )}
           </button>
-
-          {saveNotice && (
-            <p
-              role={saveNotice.kind === 'error' ? 'alert' : 'status'}
-              className={`text-xs sm:text-sm font-medium flex items-center gap-1.5 text-center ${
-                saveNotice.kind === 'success' ? 'text-[#065F46]' : 'text-[#B42318]'
-              }`}
-            >
-              {saveNotice.kind === 'success' && (
-                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-              )}
-              <span>{saveNotice.text}</span>
-            </p>
-          )}
         </div>
 
         {/* Bottom Result: JaySan Digital Result Card */}
@@ -806,31 +531,6 @@ export default function App() {
             onReplayConfetti={handleReplayConfetti}
             onCopyShareLink={handleCopyShareLink}
             copied={copied}
-          />
-        </div>
-
-        {/* Live Google Sheets Connection & Entries Table */}
-        <div ref={sheetsSectionRef}>
-          <GoogleSheetsPanel
-            isCheckingAuth={isCheckingAuth}
-            needsAuth={needsAuth}
-            user={user}
-            isSigningIn={isSigningIn}
-            authNotice={authNotice}
-            onSignIn={handleGoogleSignIn}
-            onSignOut={handleGoogleSignOut}
-            connectedSheet={connectedSheet}
-            entries={entries}
-            isLoadingSheet={isLoadingSheet}
-            sheetError={sheetError}
-            onConnectExisting={handleConnectExistingSheet}
-            onRequestCreateSheet={() => setPendingAction({ type: 'createSheet' })}
-            onRefreshEntries={() => {
-              if (accessToken && connectedSheet) {
-                loadEntries(accessToken, connectedSheet);
-              }
-            }}
-            onDisconnectSheet={handleDisconnectSheet}
           />
         </div>
 
@@ -851,43 +551,6 @@ export default function App() {
           </p>
         </footer>
       </main>
-
-      {/* Explicit confirmation dialog before writing to Google Sheets */}
-      <ConfirmSaveModal
-        open={pendingAction !== null}
-        isSubmitting={isSubmittingModal}
-        title={
-          pendingAction?.type === 'createSheet'
-            ? 'Create new Google Sheet?'
-            : 'Save entry to Google Sheet?'
-        }
-        description={
-          pendingAction?.type === 'createSheet'
-            ? 'This will create a new spreadsheet in your Google account with columns: Date, Name of student, Mobile No.'
-            : pendingAction?.writeHeadersFirst
-            ? `This will add the header row (Date, Name of student, Mobile No) and append this student entry to "${connectedSheet?.title}".`
-            : `This will append a new row to "${connectedSheet?.title}" (tab: ${connectedSheet?.sheetTitle}).`
-        }
-        details={
-          pendingAction?.type === 'append'
-            ? [
-                { label: 'Date', value: pendingAction.entry.date },
-                { label: 'Name of student', value: pendingAction.entry.studentName },
-                { label: 'Mobile No', value: pendingAction.entry.mobileNo },
-              ]
-            : [
-                { label: 'Sheet Title', value: 'JaySan Digital - Student Entries' },
-                { label: 'Columns', value: 'Date, Name of student, Mobile No' },
-              ]
-        }
-        confirmLabel={
-          pendingAction?.type === 'createSheet' ? 'Create Sheet' : 'Confirm & Save'
-        }
-        onConfirm={handleConfirmModal}
-        onCancel={() => {
-          if (!isSubmittingModal) setPendingAction(null);
-        }}
-      />
     </div>
   );
 }
