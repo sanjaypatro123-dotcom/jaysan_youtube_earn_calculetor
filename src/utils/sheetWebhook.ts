@@ -23,15 +23,65 @@ function isConfiguredHttpsUrl(url: string): boolean {
   }
 }
 
+const LAST_SUBMITTED_STORAGE_KEY = 'jaysan_last_submitted_entry';
+let lastSubmittedEntryKey: string | null = null;
+
+function getLastSubmittedKey(): string | null {
+  if (lastSubmittedEntryKey !== null) {
+    return lastSubmittedEntryKey;
+  }
+  try {
+    const stored =
+      typeof window !== 'undefined'
+        ? window.sessionStorage.getItem(LAST_SUBMITTED_STORAGE_KEY)
+        : null;
+    if (stored) {
+      lastSubmittedEntryKey = stored;
+      return stored;
+    }
+  } catch {
+    // Ignore storage access errors in restricted frames
+  }
+  return null;
+}
+
+function setLastSubmittedKey(key: string): void {
+  lastSubmittedEntryKey = key;
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(LAST_SUBMITTED_STORAGE_KEY, key);
+    }
+  } catch {
+    // Ignore storage access errors in restricted frames
+  }
+}
+
 /**
  * Silently sends { name, mobile } via POST (mode: 'no-cors') in the background.
+ * Only sends when Name is non-empty and Mobile No has at least 10 digits,
+ * and skips duplicate submissions matching the last submitted name|mobile key.
  * Never throws, never prompts for sign-in, and never displays error messages.
  */
 export function sendStudentEntrySilently(name: string, mobile: string): void {
+  const cleanName = name.trim();
+  const cleanMobile = mobile.trim();
+  const digits = cleanMobile.replace(/\D/g, '');
+
+  if (!cleanName || digits.length < 10) {
+    return;
+  }
+
+  const entryKey = `${cleanName}|${cleanMobile}`;
+  if (getLastSubmittedKey() === entryKey) {
+    return;
+  }
+
   const url = getSheetWebhookUrl();
   if (!isConfiguredHttpsUrl(url)) {
     return;
   }
+
+  setLastSubmittedKey(entryKey);
 
   try {
     void fetch(url, {
@@ -40,7 +90,7 @@ export function sendStudentEntrySilently(name: string, mobile: string): void {
       headers: {
         'Content-Type': 'text/plain;charset=utf-8',
       },
-      body: JSON.stringify({ name: name.trim(), mobile: mobile.trim() }),
+      body: JSON.stringify({ name: cleanName, mobile: cleanMobile }),
       keepalive: true,
     }).catch(() => {
       // Intentionally silent
