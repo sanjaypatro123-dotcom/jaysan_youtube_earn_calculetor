@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* JaySan Digital Brand Kit */
+  --color-brand-navy: #052B71;
+  --color-brand-navy-dark: #031B4B;
+  --color-brand-navy-light: #0A3D96;
+  --color-brand-gold: #EEA40C;
+  --color-brand-gold-hover: #F5B52B;
+  --color-brand-gold-soft: #FFD266;
+  --color-canvas: #F5F5F5;
+  --color-surface: #FFFFFF;
+  --color-ink: #0B1F44;
+  --color-ink-muted: #4A5568;
+  --color-hairline: #E2E6ED;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    overflow-x: hidden;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom accessible, touch-friendly range slider — JaySan Digital Navy & Gold */
+input[type="range"].sim-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 44px;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+  padding: 0;
+  touch-action: pan-y;
+}
+
+input[type="range"].sim-slider:focus-visible {
+  outline: none;
+}
+
+input[type="range"].sim-slider::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    #052B71 0%,
+    #052B71 var(--slider-progress, 0%),
+    #E2E6ED var(--slider-progress, 0%),
+    #E2E6ED 100%
+  );
+}
+
+input[type="range"].sim-slider::-moz-range-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: #E2E6ED;
+}
+
+input[type="range"].sim-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: #052B71;
+}
+
+input[type="range"].sim-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 24px;
+  width: 24px;
+  border-radius: 9999px;
+  background: #052B71;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(5, 43, 113, 0.28), 0 0 0 1px rgba(5, 43, 113, 0.16);
+  margin-top: -9px;
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+}
+
+input[type="range"].sim-slider::-moz-range-thumb {
+  height: 24px;
+  width: 24px;
+  border-radius: 9999px;
+  background: #052B71;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(5, 43, 113, 0.28), 0 0 0 1px rgba(5, 43, 113, 0.16);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+}
+
+input[type="range"].sim-slider:hover::-webkit-slider-thumb,
+input[type="range"].sim-slider:active::-webkit-slider-thumb {
+  transform: scale(1.1);
+  background: #EEA40C;
+}
+
+input[type="range"].sim-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px rgba(238, 164, 12, 0.42), 0 2px 6px rgba(5, 43, 113, 0.28);
+}
+
+input[type="range"].sim-slider:hover::-moz-range-thumb,
+input[type="range"].sim-slider:active::-moz-range-thumb {
+  transform: scale(1.1);
+  background: #EEA40C;
+}
+
+input[type="range"].sim-slider:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px rgba(238, 164, 12, 0.42), 0 2px 6px rgba(5, 43, 113, 0.28);
+}
+
+/* Remove default numeric input spinners for cleaner mobile entry */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* JaySan Digital Deep Navy Grand Ceremony plaque */
+.ceremony-card {
+  background:
+    radial-gradient(ellipse 75% 60% at 84% 12%, rgba(238, 164, 12, 0.2) 0%, rgba(5, 43, 113, 0) 64%),
+    radial-gradient(ellipse 70% 55% at 12% 96%, rgba(16, 74, 178, 0.42) 0%, rgba(5, 43, 113, 0) 62%),
+    linear-gradient(145deg, #052B71 0%, #04225A 54%, #031A47 100%);
+}
+
+@keyframes ceremonyEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ceremony-enter {
+  animation: ceremonyEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ceremony-enter {
+    animation: none;
+  }
+}
+
+/* Official-style Sign in with Google button */
+.gsi-material-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #FFFFFF;
+  border: 1px solid #747775;
+  border-radius: 9999px;
+  color: #1F1F1F;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  height: 44px;
+  letter-spacing: 0.01em;
+  padding: 0 18px;
+  position: relative;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+  white-space: nowrap;
+}
+
+.gsi-material-button:hover:not(:disabled) {
+  background-color: #F7F8FA;
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.25);
+}
+
+.gsi-material-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(5, 43, 113, 0.3);
+}
+
+.gsi-material-button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.gsi-material-button-content-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gsi-material-button-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

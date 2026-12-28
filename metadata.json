@@ -1,0 +1,6 @@
+{
+  "name": "Yearly YouTube Income Simulator",
+  "description": "A mobile-first, real-time Yearly YouTube Income Simulator featuring a celebratory Grand Ceremony trophy card, confetti animation, INR RPM presets, production hour tracking, and shareable student links.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
