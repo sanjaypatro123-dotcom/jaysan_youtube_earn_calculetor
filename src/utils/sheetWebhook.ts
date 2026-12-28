@@ -3,7 +3,8 @@
  * Set VITE_SHEET_WEBHOOK_URL in your environment, or paste your deployed
  * Apps Script Web App URL directly into DEFAULT_WEBHOOK_URL below.
  */
-const DEFAULT_WEBHOOK_URL = 'https://google.com';
+const DEFAULT_WEBHOOK_URL =
+  'https://script.google.com/macros/s/AKfycbwvn08jdlZA6FunkHOKOkVoEpBdxgOL8BXnZqfGDMMCAoG7pddts0nVsnwk48l3i7b4/exec';
 
 export function getSheetWebhookUrl(): string {
   const envUrl =
